@@ -1,16 +1,17 @@
 {
   "$schema": "https://schema.tauri.app/config/3",
   "build": {
-    "beforeBuildCommand": "bun --bun run build && cargo build --locked --release -p limn-cli"
+    "beforeBuildCommand": "bun ../scripts/build-cpu.ts && bun --bun run build && cargo build --locked --release -p limn-cli"
   },
   "bundle": {
-    "macOS": { "minimumSystemVersion": "13.3" },
+    "macOS": { "minimumSystemVersion": "13.3", "signingIdentity": "-" },
     "targets": [
       "dmg",
       "app"
     ],
     "resources": {
       "../../target/release/xync-svg-cli": "xync-svg-cli",
+      "../../target/release/cpu-engine/": "cpu-engine/",
       "../../catalog/": "catalog/",
       "../../LICENSE": "LICENSE.txt",
       "../../NOTICE": "NOTICE.txt"

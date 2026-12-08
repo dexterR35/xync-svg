@@ -42,23 +42,10 @@ pub struct Plan {
 
 /// Memory available to the model on the current GPU.
 #[cfg(target_os = "macos")]
-pub fn free_vram_gib() -> Option<f64> {
+pub fn metal_budget_gib() -> Option<f64> {
     unsafe extern "C" { fn xync_metal_budget() -> u64; }
     let bytes = unsafe { xync_metal_budget() };
     (bytes > 0).then_some(bytes as f64 / GIB)
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn free_vram_gib() -> Option<f64> {
-    let mut cmd = std::process::Command::new("nvidia-smi");
-    cmd.args(["--query-gpu=memory.free", "--format=csv,noheader,nounits"]);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000);
-    }
-    let out = cmd.output().ok()?;
-    String::from_utf8_lossy(&out.stdout).lines().next()?.trim().parse::<f64>().ok().map(|mib| mib / 1024.0)
 }
 
 fn needed(quant: &str, kv: &str, ctx: u32) -> f64 {
@@ -67,8 +54,9 @@ fn needed(quant: &str, kv: &str, ctx: u32) -> f64 {
 
 /// `quant`/`kv`: "auto" or a forced value; `available`: decoder quantizations on disk.
 pub fn plan(free_gib: Option<f64>, quant: &str, kv: &str, available: &[String], max_new_tokens: u32) -> Plan {
+    let max_new_tokens = max_new_tokens.clamp(1, 30_000);
     let free = free_gib.unwrap_or(0.0);
-    let wanted_ctx = (max_new_tokens + 1_232).min(FULL_CONTEXT);
+    let wanted_ctx = max_new_tokens.saturating_add(1_232).min(FULL_CONTEXT);
     let quants: Vec<&str> = match quant {
         "auto" => ["q8_0", "q4_k_m"].into_iter().filter(|q| available.iter().any(|a| a == q)).collect(),
         q => vec![q],
@@ -102,7 +90,7 @@ pub fn plan(free_gib: Option<f64>, quant: &str, kv: &str, available: &[String], 
         free_gib: free,
         needed_gib: needed(q, k, ctx) + MARGIN_GIB,
         note: Some(format!(
-            "Only {free:.1} GB of GPU memory is free: traces stop after {max_new} tokens (Baidu's cap is 30,000). Close other GPU apps for longer traces."
+            "Available memory limits this trace to {max_new} tokens. Close other apps to allow longer traces."
         )),
     }
 }
@@ -132,5 +120,11 @@ mod tests {
     fn a_small_card_gets_a_shorter_cap_and_a_note() {
         let p = plan(Some(3.6), "auto", "auto", &both(), 30_000);
         assert!(p.max_new_tokens < 30_000 && p.note.is_some(), "{p:?}");
+    }
+
+    #[test]
+    fn oversized_token_requests_stay_inside_the_model_limit() {
+        let p = plan(Some(32.0), "auto", "auto", &both(), u32::MAX);
+        assert_eq!((p.ctx, p.max_new_tokens), (FULL_CONTEXT, 30_000));
     }
 }

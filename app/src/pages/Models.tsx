@@ -4,7 +4,7 @@ import { DownloadBar } from "../components/DownloadBar";
 import { Icon } from "../components/Icon";
 import { Callout, FolderSetting, Group, PageHead, Setting } from "../components/ui";
 import { commands, errText } from "../lib/api";
-import { download, gpuPlan, modelsStatus, refresh, startDownload } from "../lib/store";
+import { download, modelsStatus, refresh, startDownload } from "../lib/store";
 
 /* The model files (catalog/unlimited-svg-gguf.toml): the decoder in Q8_0 (8 GB GPUs) and Q4_K_M
    (6 GB), the vision projector in BF16; each pinned by size and sha256. */
@@ -49,14 +49,14 @@ export default function Models(): JSX.Element {
               Download both sizes
             </button>
             <button class="btn sm primary" disabled={!!download()?.running || !modelsStatus()?.folder} onClick={() => void startDownload("models", "auto")}>
-              <Icon name="download" size={13} /> Download for this GPU
+              <Icon name="download" size={13} /> Download recommended model
             </button>
           </span>
         }
       >
         <Setting
           title="Download"
-          desc={`Each file is verified with SHA-256. "For this GPU": the vision projector and the ${(gpuPlan()?.plan.quant ?? "q8_0").toUpperCase()} decoder. A stopped download resumes.`}
+          desc={`Each file is verified with SHA-256. The recommended download includes the vision projector and a decoder selected using available memory. A stopped download resumes.`}
         />
         <DownloadBar what="models" />
         <For each={modelsStatus()?.files ?? []}>

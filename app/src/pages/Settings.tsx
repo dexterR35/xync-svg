@@ -21,7 +21,7 @@ export default function SettingsPage(): JSX.Element {
             <Group title="Model size">
               <Setting
                 title="Decoder"
-                desc={`Auto picks Q8_0 when the GPU has room (8 GB cards) and Q4_K_M otherwise (6 GB). Now: ${gpuPlan()?.plan.quant ?? "?"}.${gpuPlan()?.plan.note ? ` ${gpuPlan()!.plan.note}` : ""}`}
+                desc={`Auto chooses a decoder based on available memory. Now: ${gpuPlan()?.plan.quant ?? "?"}.${gpuPlan()?.plan.note ? ` ${gpuPlan()!.plan.note}` : ""}`}
               >
                 <Seg
                   label="Decoder"

@@ -14,7 +14,7 @@ FILES = (
     "Install xync-svg.command", "Install on Linux.sh",
     "app/package.json", "app/bun.lock", "app/tsconfig.json", "app/vite.config.ts",
     "app/index.html", "app/design/xync.svg", "app/src-tauri/build.rs", "app/src-tauri/Cargo.toml",
-    "app/scripts/ui-smoke.ts",
+    "app/scripts/ui-smoke.ts", "scripts/build-cpu.ts", "app/src-tauri/installer-hooks.nsh",
 )
 DIRECTORIES = (
     "catalog", "crates", "app/src", "app/src-tauri/src",

@@ -23,6 +23,20 @@ pub struct Sampler {
     /// (idle, total) CPU time at the previous sample, in 100 ns units
     cpu_last: Option<(u64, u64)>,
     gpu: Option<nvml::Gpu>,
+    uuid: Option<String>,
+}
+
+pub fn available_ram_gib() -> Option<f64> {
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" { fn xync_host_available() -> u64; }
+        let bytes = unsafe { xync_host_available() };
+        (bytes > 0).then_some(bytes as f64 / (1u64 << 30) as f64)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        os::ram_mb().map(|(used, total)| total.saturating_sub(used) as f64 / 1024.0)
+    }
 }
 
 impl Default for Sampler {
@@ -33,7 +47,15 @@ impl Default for Sampler {
 
 impl Sampler {
     pub fn new() -> Sampler {
-        Sampler { cpu_last: None, gpu: nvml::Gpu::open() }
+        let uuid = crate::hardware::Device::for_trace().uuid;
+        Sampler { cpu_last: None, gpu: uuid.as_deref().and_then(nvml::Gpu::open), uuid }
+    }
+
+    pub fn select_device(&mut self, uuid: Option<&str>) {
+        if self.uuid.as_deref() != uuid {
+            self.gpu = uuid.and_then(nvml::Gpu::open);
+            self.uuid = uuid.map(str::to_owned);
+        }
     }
 
     /// Keep the CPU baseline fresh without reading anything else (the window is hidden), so the
@@ -196,18 +218,17 @@ mod nvml {
     }
 
     impl Gpu {
-        pub fn open() -> Option<Gpu> {
+        pub fn open(uuid: &str) -> Option<Gpu> {
+            let uuid = std::ffi::CString::new(uuid).ok()?;
             let lib = candidates().into_iter().find_map(|p| unsafe { Library::new(&p) }.ok())?;
             unsafe {
                 let init = *lib.get::<unsafe extern "C" fn() -> i32>(b"nvmlInit_v2\0").ok()?;
                 if init() != 0 {
                     return None;
                 }
-                let by_index = *lib
-                    .get::<unsafe extern "C" fn(u32, *mut Device) -> i32>(b"nvmlDeviceGetHandleByIndex_v2\0")
-                    .ok()?;
+                let by_uuid = *lib.get::<unsafe extern "C" fn(*const std::ffi::c_char, *mut Device) -> i32>(b"nvmlDeviceGetHandleByUUID\0").ok()?;
                 let mut device: Device = std::ptr::null_mut();
-                if by_index(0, &mut device) != 0 || device.is_null() {
+                if by_uuid(uuid.as_ptr(), &mut device) != 0 || device.is_null() {
                     return None;
                 }
                 let utilization: unsafe extern "C" fn(Device, *mut Util) -> i32 =

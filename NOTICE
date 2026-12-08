@@ -18,7 +18,9 @@ Copyright (c) 1997-2011 Secret Labs AB, (c) 1995-2011 Fredrik Lundh and contribu
                                                    alpha blending, ported to Rust bit for bit.
 
 llama.cpp (https://github.com/ggml-org/llama.cpp), Copyright (c) 2023-2026 The ggml authors,
-MIT License. Limn downloads and runs its llama-server; it ships none of its code.
+MIT License. xync-svg bundles a CPU build of llama-server from revision
+d7fe2c6fa01ea39bb19787a8aa705cb8354b9ba2 and downloads separate GPU builds.
+The CPU engine license files are in the cpu-engine directory.
 
 Sift (https://github.com/NairoDorian/Sift_PDF_to_MD), Copyright 2026 the Sift-PDF-to-MD authors,
 Apache License 2.0: the app's structure, settings, meters, engine, model and update code.

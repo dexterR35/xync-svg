@@ -2160,17 +2160,18 @@ dependencies = [
 
 [[package]]
 name = "limn-cli"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "clap",
  "limn-core",
  "serde_json",
+ "static_vcruntime",
 ]
 
 [[package]]
 name = "limn-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -2193,7 +2194,7 @@ dependencies = [
 
 [[package]]
 name = "limn-sign"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "minisign",
@@ -5536,7 +5537,7 @@ dependencies = [
 
 [[package]]
 name = "xync-svg"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "base64 0.23.1",

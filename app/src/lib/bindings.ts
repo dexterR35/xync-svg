@@ -315,12 +315,14 @@ export type GpuPlan_Deserialize = {
 	plan: Plan_Deserialize,
 	available: string[],
 	has_gpu: boolean,
+	device: string,
 };
 
 export type GpuPlan_Serialize = {
 	plan: Plan_Serialize,
 	available: string[],
 	has_gpu: boolean,
+	device: string,
 };
 
 export type ImageInfo = {

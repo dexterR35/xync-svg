@@ -32,7 +32,22 @@ pub struct Build {
 }
 
 fn read_name(dir: &Path, file: &str) -> Option<String> {
-    std::fs::read_to_string(dir.join(file)).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    std::fs::read_to_string(dir.join(file)).ok().map(|s| s.trim().to_string()).filter(|s| valid_name(s))
+}
+
+fn valid_name(name: &str) -> bool {
+    !name.starts_with('.') && Path::new(name).file_name().and_then(|n| n.to_str()) == Some(name)
+}
+
+fn write_name(dir: &Path, file: &str, name: &str) -> Result<()> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let temp = dir.join(format!(".{file}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    std::fs::write(&temp, name)?;
+    if let Err(e) = std::fs::rename(&temp, dir.join(file)) {
+        let _ = std::fs::remove_file(temp);
+        return Err(e.into());
+    }
+    Ok(())
 }
 
 pub fn list(engine_dir: &Path) -> Result<Vec<Build>> {
@@ -45,7 +60,7 @@ pub fn list(engine_dir: &Path) -> Result<Vec<Build>> {
     for entry in std::fs::read_dir(engine_dir)? {
         let entry = entry?;
         let path = entry.path();
-        if !path.is_dir() || !crate::server::server_exe(&path).exists() {
+        if entry.file_name().to_string_lossy().starts_with('.') || !path.is_dir() || !crate::server::server_exe(&path).exists() {
             continue;
         }
         let name = entry.file_name().to_string_lossy().to_string();
@@ -76,6 +91,7 @@ pub fn current(engine_dir: &Path) -> Result<PathBuf> {
 
 /// Make `name` the active build (the old one becomes `previous.txt`).
 pub fn use_build(engine_dir: &Path, name: &str) -> Result<()> {
+    if !valid_name(name) { bail!("Choose a build name inside the engine folder."); }
     let dir = engine_dir.join(name);
     if !crate::server::server_exe(&dir).exists() {
         bail!("{name} is not a build in {} (no llama-server)", engine_dir.display());
@@ -83,20 +99,22 @@ pub fn use_build(engine_dir: &Path, name: &str) -> Result<()> {
     if let Some(cur) = read_name(engine_dir, "current.txt")
         && cur != name
     {
-        std::fs::write(engine_dir.join("previous.txt"), cur)?;
+        write_name(engine_dir, "previous.txt", &cur)?;
     }
-    std::fs::write(engine_dir.join("current.txt"), name)?;
+    write_name(engine_dir, "current.txt", name)?;
     Ok(())
 }
 
 /// Copy a llama.cpp `bin` folder (llama-server and its libraries) into the engine folder as `name`
 /// and make it active. Used for our fork's builds until releases exist.
 pub fn add_local(engine_dir: &Path, src: &Path, name: &str) -> Result<PathBuf> {
+    if !valid_name(name) { bail!("Choose a build name inside the engine folder."); }
     if !crate::server::server_exe(src).exists() {
         bail!("{} has no llama-server", src.display());
     }
     let dst = engine_dir.join(name);
-    std::fs::create_dir_all(&dst)?;
+    std::fs::create_dir_all(engine_dir)?;
+    std::fs::create_dir(&dst).context("Choose a new name for this engine build")?;
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;
         let path = entry.path();
@@ -104,6 +122,7 @@ pub fn add_local(engine_dir: &Path, src: &Path, name: &str) -> Result<PathBuf> {
             std::fs::copy(&path, dst.join(entry.file_name())).with_context(|| format!("copying {}", path.display()))?;
         }
     }
+    start_check(&dst)?;
     use_build(engine_dir, name)?;
     Ok(dst)
 }
@@ -150,7 +169,7 @@ pub fn start_check(build_dir: &Path) -> Result<String> {
     configure_library_path(&mut cmd, build_dir)?;
     let out = quiet(&mut cmd).output().context("starting llama-server --version")?;
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    if let Some(l) = text.lines().find(|l| l.starts_with("version:")) {
+    if out.status.success() && let Some(l) = text.lines().find(|l| l.starts_with("version:")) {
         return Ok(l.trim_start_matches("version:").trim().to_string());
     }
     // Windows' loader: STATUS_DLL_NOT_FOUND, STATUS_ENTRYPOINT_NOT_FOUND
@@ -245,8 +264,7 @@ fn quiet(cmd: &mut Command) -> &mut Command {
 /// The CUDA version the NVIDIA driver supports (`nvidia-smi`), e.g. (13, 5). Drivers from 2026 on
 /// print "CUDA UMD Version: 13.5", older ones "CUDA Version: 12.4".
 pub fn driver_cuda() -> Option<(u32, u32)> {
-    let out = quiet(&mut Command::new("nvidia-smi")).output().ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
+    let text = smi(&[])?;
     let key = ["CUDA UMD Version:", "CUDA Version:"].into_iter().find(|k| text.contains(k))?;
     let at = text.find(key)? + key.len();
     let ver = text[at..].split_whitespace().next()?;
@@ -254,12 +272,16 @@ pub fn driver_cuda() -> Option<(u32, u32)> {
     Some((a.parse().ok()?, b.trim_end_matches(|c: char| !c.is_ascii_digit()).parse().ok()?))
 }
 
-/// The first GPU's compute capability, e.g. (8, 9) for an RTX 40.
-pub fn compute_capability() -> Option<(u32, u32)> {
-    let out = quiet(Command::new("nvidia-smi").args(["--query-gpu=compute_cap", "--format=csv,noheader"])).output().ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let (a, b) = text.lines().next()?.trim().split_once('.')?;
-    Some((a.parse().ok()?, b.parse().ok()?))
+pub fn smi(args: &[&str]) -> Option<String> {
+    let path = if cfg!(windows) {
+        let root = std::env::var_os("SystemRoot").map(PathBuf::from);
+        let programs = std::env::var_os("ProgramFiles").map(PathBuf::from);
+        [root.map(|p| p.join("System32/nvidia-smi.exe")),
+         programs.map(|p| p.join("NVIDIA Corporation/NVSMI/nvidia-smi.exe"))]
+            .into_iter().flatten().find(|p| p.is_file()).unwrap_or_else(|| PathBuf::from("nvidia-smi"))
+    } else { PathBuf::from("nvidia-smi") };
+    let out = quiet(Command::new(path).args(args)).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// One package this machine can run: `backend` names it (`cuda-<version>-<family>` or `metal`).
@@ -297,23 +319,6 @@ pub fn cuda_targets(driver: (u32, u32), cc: u32) -> Result<Vec<Target>> {
     Ok(out)
 }
 
-/// The packages that fit this machine, best first.
-pub fn targets() -> Result<Vec<Target>> {
-    if cfg!(target_os = "macos") {
-        if std::env::consts::ARCH != "aarch64" {
-            bail!("xync-svg needs a Mac with Apple Silicon");
-        }
-        return Ok(vec![Target { backend: "metal".into(), label: "Apple Silicon (Metal)".into() }]);
-    }
-    let Some(driver) = driver_cuda() else {
-        bail!("no NVIDIA driver found: xync-svg needs an NVIDIA GPU (GTX 750 / 900 or newer) with its driver installed");
-    };
-    let Some((major, minor)) = compute_capability() else {
-        bail!("could not read the NVIDIA GPU's compute capability (nvidia-smi --query-gpu=compute_cap): update the driver");
-    };
-    cuda_targets(driver, major * 10 + minor)
-}
-
 /// The asset names of a package and of the CUDA runtime that goes with it, as the fork's
 /// `limn-engine.yml` publishes them.
 fn asset_names(tag: &str, backend: &str) -> (String, Option<String>) {
@@ -335,7 +340,9 @@ fn asset_names(tag: &str, backend: &str) -> (String, Option<String>) {
 /// The newest published build for this machine (GitHub's API; one request): in the newest
 /// release that has one, the best package that fits.
 pub fn latest() -> Result<Release> {
-    let targets = targets()?;
+    let device = crate::hardware::Device::detect();
+    if device.cpu() { bail!("{}; the CPU engine is included with the app.", device.label); }
+    let targets = device.targets;
     let url = format!("https://api.github.com/repos/{REPO}/releases?per_page=30");
     let mut req = http(Some(Duration::from_secs(30))).get(&url).header("Accept", "application/vnd.github+json");
     if let Ok(t) = std::env::var("GITHUB_TOKEN") {
@@ -463,7 +470,15 @@ fn move_files(from: &Path, to: &Path) -> Result<()> {
 /// Install `rel` into the engine folder (download, check, unpack, test `--version`) and make it
 /// the active build. Progress: ("download" | "runtime" | "unpack" | "test", done, total).
 pub fn install(engine_dir: &Path, rel: &Release, cancel: &AtomicBool, progress: &mut dyn FnMut(&str, u64, u64)) -> Result<String> {
+    if !valid_name(&rel.build_name) || !valid_name(&rel.asset) { bail!("Invalid engine package name."); }
     std::fs::create_dir_all(engine_dir)?;
+    let lock = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(engine_dir.join(".install.lock"))?;
+    lock.try_lock().context("Another engine installation is in progress")?;
+    let dst = engine_dir.join(&rel.build_name);
+    if dst.is_dir() && start_check(&dst).is_ok() {
+        use_build(engine_dir, &rel.build_name)?;
+        return Ok(rel.build_name.clone());
+    }
     let tmp = engine_dir.join(format!(".tmp-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp)?;
@@ -484,11 +499,16 @@ pub fn install(engine_dir: &Path, rel: &Release, cancel: &AtomicBool, progress: 
         }
         progress("test", 0, 1);
         let ver = start_check(&root).context("the downloaded engine build does not start; nothing was installed")?;
-        let dst = engine_dir.join(&rel.build_name);
-        let _ = std::fs::remove_dir_all(&dst);
-        std::fs::rename(&root, &dst).with_context(|| format!("moving the build into {}", dst.display()))?;
-        std::fs::write(dst.join("SOURCE.txt"), format!("{}\n{}\nllama-server {ver}\n", rel.tag, rel.url))?;
+        std::fs::write(root.join("SOURCE.txt"), format!("{}\n{}\nllama-server {ver}\n", rel.tag, rel.url))?;
+        let previous = engine_dir.join(format!(".replaced-{}-{}", rel.build_name, crate::util::stamp()));
+        let replacing = dst.exists();
+        if replacing { std::fs::rename(&dst, &previous).context("Close the active engine before replacing it")?; }
+        if let Err(e) = std::fs::rename(&root, &dst) {
+            if replacing { std::fs::rename(&previous, &dst).with_context(|| format!("Old engine preserved at {}", previous.display()))?; }
+            return Err(e).context("Installing the verified engine");
+        }
         use_build(engine_dir, &rel.build_name)?;
+        if replacing { let _ = std::fs::remove_dir_all(previous); }
         Ok(rel.build_name.clone())
     })();
     let _ = std::fs::remove_dir_all(&tmp);

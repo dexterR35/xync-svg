@@ -12,6 +12,7 @@
 pub mod build_info;
 pub mod config;
 pub mod engine;
+pub mod hardware;
 pub mod meters;
 pub mod events;
 pub mod models;
@@ -25,7 +26,7 @@ pub mod updater;
 pub mod util;
 
 /// llama-server's arguments for a plan (the model files, the context, the KV cache type).
-pub fn server_args(decoder: &std::path::Path, projector: &std::path::Path, plan: &plan::Plan, flash_attn: &str) -> Vec<String> {
+pub fn server_args(decoder: &std::path::Path, projector: &std::path::Path, plan: &plan::Plan, flash_attn: &str, cpu: bool) -> Vec<String> {
     let mut args = vec![
         "-m".into(),
         decoder.display().to_string(),
@@ -34,14 +35,15 @@ pub fn server_args(decoder: &std::path::Path, projector: &std::path::Path, plan:
         "-c".into(),
         plan.ctx.to_string(),
         "-ngl".into(),
-        "99".into(),
+        if cpu { "0" } else { "99" }.into(),
         "-np".into(),
         "1".into(),
         "--offline".into(),
         "--no-webui".into(),
         "-fa".into(),
-        flash_attn.into(),
+        if cpu { "off" } else { flash_attn }.into(),
     ];
+    if cpu { args.push("--no-mmproj-offload".into()); }
     if plan.kv != "f16" {
         args.extend(["-ctk".into(), plan.kv.clone(), "-ctv".into(), plan.kv.clone()]);
     }

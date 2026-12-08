@@ -50,6 +50,7 @@ pub struct GpuPlan {
     pub plan: plan::Plan,
     pub available: Vec<String>,
     pub has_gpu: bool,
+    pub device: String,
 }
 
 /// A trace job's progress: limn-core's events (docs: crates/limn-core/src/events.rs).

@@ -1,7 +1,7 @@
 //! The model files in the user's models folder, pinned by `catalog/unlimited-svg-gguf.toml`
 //! (name, size, sha256 per file): the decoder in Q8_0 and Q4_K_M, the vision projector in BF16.
 
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -105,7 +105,10 @@ pub fn sha256_file(path: &Path, on_progress: &mut dyn FnMut(u64)) -> Result<Stri
 /// Hash every present file against the catalog. Returns the names that do not match.
 pub fn verify(models_dir: &Path, on_file: &mut dyn FnMut(&str, u64, u64)) -> Result<Vec<String>> {
     let mut bad = Vec::new();
-    for s in status(models_dir)? {
+    let files = status(models_dir)?;
+    let has_decoder = files.iter().any(|f| f.file.role == "decoder" && f.state == "present");
+    for s in files {
+        if has_decoder && s.file.role == "decoder" && s.state == "missing" { continue; }
         if s.state != "present" {
             bad.push(format!("{} ({})", s.file.name, s.state));
             continue;
@@ -202,7 +205,7 @@ pub fn quants_to_download(choice: &str, kv: &str, max_new_tokens: u32) -> Vec<St
     let all = decoder_quants();
     match choice {
         "all" => all,
-        "auto" | "" => vec![crate::plan::plan(crate::plan::free_vram_gib(), "auto", kv, &all, max_new_tokens).quant],
+        "auto" | "" => vec![crate::hardware::Device::for_trace().plan("auto", kv, &all, max_new_tokens).quant],
         q => vec![q.to_string()],
     }
 }
@@ -219,9 +222,13 @@ pub fn download(models_dir: &Path, quants: &[String], cancel: &AtomicBool, progr
     let cat = catalog()?;
     let dir = model_dir(models_dir, &cat);
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    let lock = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(dir.join(".download.lock"))?;
+    lock.try_lock().context("Another model download is using this folder")?;
     for f in wanted(&cat, quants) {
         let dest = dir.join(&f.name);
-        if std::fs::metadata(&dest).map(|m| m.len() == f.size).unwrap_or(false) {
+        if cancel.load(Ordering::Relaxed) { bail!("download stopped"); }
+        if std::fs::metadata(&dest).is_ok_and(|m| m.len() == f.size)
+            && sha256_file(&dest, &mut |done| progress(&f.name, "verify", done, f.size))? == f.sha256 {
             continue;
         }
         download_file(&file_url(&cat, &f)?, &f, &dest, cancel, progress)?;
@@ -247,9 +254,10 @@ fn download_file(url: &str, f: &CatalogFile, dest: &Path, cancel: &AtomicBool, p
         let mut r = req.send().with_context(|| format!("downloading {}", f.name))?;
         let status = r.status();
         let mut out = if status.as_u16() == 206 {
-            let mut o = std::fs::OpenOptions::new().append(true).open(&part)?;
-            o.seek(SeekFrom::End(0))?;
-            o
+            let prefix = format!("bytes {have}-");
+            let range = r.headers().get("content-range").and_then(|v| v.to_str().ok()).unwrap_or_default();
+            if !range.starts_with(&prefix) { bail!("{}: server returned an unexpected download offset; retry the download.", f.name); }
+            std::fs::OpenOptions::new().append(true).create(true).open(&part)?
         } else if status.is_success() {
             have = 0;
             std::fs::File::create(&part)?

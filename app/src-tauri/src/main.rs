@@ -30,6 +30,7 @@ static CANCEL: LazyLock<Mutex<Option<Arc<AtomicBool>>>> = LazyLock::new(|| Mutex
 
 /// The warm engine: the server, the arguments it was started with, when it was last used.
 struct Warm {
+    device: limn_core::hardware::Device,
     server: Arc<server::Server>,
     /// the settings it was planned for; the same settings reuse it (and its plan)
     key: String,
@@ -105,16 +106,17 @@ fn engine_for(app: &AppHandle, cfg: &Config, cancel: &AtomicBool) -> anyhow::Res
     if was_running {
         std::thread::sleep(Duration::from_millis(800)); // let the driver release the old engine's memory
     }
-    let build = engine::current(&paths::engine_dir()?)?;
+    let device = limn_core::hardware::Device::for_trace();
+    let build = device.build()?;
     let models_dir = paths::models_dir()?;
-    let p = plan::plan(plan::free_vram_gib(), &cfg.trace.quant, &cfg.engine.kv, &models::available_quants(&models_dir), cfg.trace.max_new_tokens);
+    let p = device.trace_plan(&cfg.trace.quant, &cfg.engine.kv, &models::available_quants(&models_dir), cfg.trace.max_new_tokens)?;
     let (decoder, projector) = models::files_for(&models_dir, &p.quant)?;
-    let args = limn_core::server_args(&decoder, &projector, &p, &cfg.engine.flash_attn);
-    let srv = Arc::new(server::Server::new(&build, args, &paths::log_dir()));
+    let args = limn_core::server_args(&decoder, &projector, &p, &cfg.engine.flash_attn, device.cpu());
+    let srv = Arc::new(server::Server::new(&build, args, &paths::log_dir(), device.uuid.clone()));
     let _ = EngineState { state: "starting".into() }.emit(app);
     srv.ensure_ready(cancel)?;
     let _ = EngineState { state: "ready".into() }.emit(app);
-    *ENGINE.lock().unwrap_or_else(|p| p.into_inner()) = Some(Warm { server: srv.clone(), key, plan: p.clone(), last_used: Instant::now() });
+    *ENGINE.lock().unwrap_or_else(|p| p.into_inner()) = Some(Warm { device, server: srv.clone(), key, plan: p.clone(), last_used: Instant::now() });
     Ok((srv, p))
 }
 
@@ -156,14 +158,13 @@ fn trace_start(app: AppHandle, req: TraceRequest) -> Result<(), String> {
             if images.is_empty() {
                 anyhow::bail!("no images in {}", req.input);
             }
-            let build = engine::current(&paths::engine_dir()?)?;
             let (srv, p) = engine_for(&app, &cfg, &cancel)?;
             emit(Event::JobStart {
                 files: images.len(),
                 quant: p.quant.clone(),
                 kv: p.kv.clone(),
                 ctx: p.ctx,
-                engine: build.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
+                engine: srv.build_dir.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
                 note: p.note.clone(),
             });
             let opts = trace::Options {
@@ -346,31 +347,46 @@ async fn settings_save(settings: Config) -> Result<(), String> {
 #[tauri::command]
 #[specta::specta]
 fn engine_status() -> EngineStatus {
+    let device = active_device();
     let running = ENGINE.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|w| w.server.is_running());
-    match paths::engine_dir() {
-        Ok(dir) => {
-            let builds = engine::list(&dir).unwrap_or_default();
-            let active_version = engine::current(&dir).ok().and_then(|b| engine::version(&b));
-            EngineStatus { folder: dir.display().to_string(), builds, active_version, running, error: None }
+    let dir = paths::engine_dir().ok();
+    let folder = dir.as_ref().map(|d| d.display().to_string()).unwrap_or_default();
+    let mut builds = dir.as_ref().and_then(|d| engine::list(d).ok()).unwrap_or_default();
+    let active = device.build().and_then(|path| Ok((engine::start_check(&path)?, path)));
+    if device.cpu() || active.is_err() { builds.iter_mut().for_each(|b| b.active = false); }
+    match active {
+        Ok((version, path)) => {
+            if device.cpu() {
+                builds.push(engine::Build {
+                    name: "CPU (bundled)".into(), path: path.display().to_string(), active: true, previous: false,
+                    bytes: std::fs::metadata(server::server_exe(&path)).map(|m| m.len()).unwrap_or_default(),
+                });
+            }
+            EngineStatus { folder, builds, active_version: Some(version), running, error: None }
         }
-        Err(e) => EngineStatus { folder: String::new(), builds: vec![], active_version: None, running, error: Some(err(e)) },
+        Err(e) => EngineStatus { folder, builds, active_version: None, running, error: Some(err(e)) }
     }
 }
 
 /// Add a llama.cpp build folder (our fork's, until official builds have the 2048 view).
 #[tauri::command]
 #[specta::specta]
-async fn engine_add(dir: String) -> Result<String, String> {
+async fn engine_add(app: AppHandle, dir: String) -> Result<String, String> {
+    if BUSY.load(Ordering::SeqCst) { return Err("Finish the current trace before changing the engine.".into()); }
     let engine_dir = paths::engine_dir().map_err(err)?;
     let name = format!("local-{}", limn_core::util::stamp());
     engine::add_local(&engine_dir, Path::new(&dir), &name).map_err(err)?;
+    stop_engine(&app);
     Ok(name)
 }
 
 #[tauri::command]
 #[specta::specta]
-async fn engine_use(build: String) -> Result<(), String> {
-    engine::use_build(&paths::engine_dir().map_err(err)?, &build).map_err(err)
+async fn engine_use(app: AppHandle, build: String) -> Result<(), String> {
+    if BUSY.load(Ordering::SeqCst) { return Err("Finish the current trace before changing the engine.".into()); }
+    engine::use_build(&paths::engine_dir().map_err(err)?, &build).map_err(err)?;
+    stop_engine(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -395,33 +411,47 @@ async fn models_import(dir: String) -> Result<(), String> {
 /// Set the engine or models folder (`kind`: "engine" | "models").
 #[tauri::command]
 #[specta::specta]
-async fn set_folder(kind: String, path: String) -> Result<(), String> {
-    std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
-    let mut cfg = Config::load().map_err(err)?;
-    match kind.as_str() {
-        "engine" => cfg.folders.engine_dir = path,
-        "models" => cfg.folders.models_dir = path,
-        _ => return Err(format!("unknown folder kind {kind}")),
+async fn set_folder(app: AppHandle, kind: String, path: String) -> Result<(), String> {
+    if BUSY.load(Ordering::SeqCst) || DOWNLOADING.load(Ordering::SeqCst) {
+        return Err("Finish the current operation before changing folders.".into());
     }
-    cfg.save().map_err(err)
+    let mut cfg = Config::load().map_err(err)?;
+    let folder = match kind.as_str() {
+        "engine" => &mut cfg.folders.engine_dir,
+        "models" => &mut cfg.folders.models_dir,
+        _ => return Err(format!("unknown folder kind {kind}")),
+    };
+    std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+    *folder = path;
+    cfg.save().map_err(err)?;
+    stop_engine(&app);
+    Ok(())
 }
 
-/// What the next trace would run with on this GPU now.
+fn active_device() -> limn_core::hardware::Device {
+    let warm = ENGINE.lock().unwrap_or_else(|p| p.into_inner()).as_ref()
+        .filter(|w| w.server.is_running()).map(|w| w.device.clone());
+    warm.unwrap_or_else(limn_core::hardware::Device::for_trace)
+}
+
+/// What the next trace would run with on this computer.
 #[tauri::command]
 #[specta::specta]
 fn gpu_plan() -> GpuPlan {
     let cfg = Config::load().unwrap_or_default();
     let available = paths::models_dir().map(|d| models::available_quants(&d)).unwrap_or_default();
     // while our engine runs, its memory is ours: show the plan it was started with
+    let device = active_device();
+    let has_gpu = !device.cpu() || device.awaiting_gpu_build;
     if let Some(p) = warm_plan(&plan_key(&cfg)) {
-        return GpuPlan { plan: p, available, has_gpu: true };
+        return GpuPlan { plan: p, available, has_gpu, device: device.label };
     }
-    let free = plan::free_vram_gib();
     let choices = if available.is_empty() { models::decoder_quants() } else { available.clone() };
     GpuPlan {
-        plan: plan::plan(free, &cfg.trace.quant, &cfg.engine.kv, &choices, cfg.trace.max_new_tokens),
+        plan: device.plan(&cfg.trace.quant, &cfg.engine.kv, &choices, cfg.trace.max_new_tokens),
         available,
-        has_gpu: free.is_some(),
+        has_gpu,
+        device: device.label,
     }
 }
 
@@ -436,6 +466,9 @@ fn start_meters(app: AppHandle) {
                 .get_webview_window("main")
                 .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false));
             if shown {
+                if let Some(warm) = ENGINE.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
+                    sampler.select_device(warm.device.uuid.as_deref());
+                }
                 let _ = MetersUpdate(sampler.sample()).emit(&app);
                 std::thread::sleep(Duration::from_secs(1));
             } else {

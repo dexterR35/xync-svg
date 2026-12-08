@@ -5,7 +5,7 @@ import { Callout, PageHead, Seg } from "../components/ui";
 import { commands } from "../lib/api";
 import { LiveTrace } from "../lib/livetrace";
 import type { PenStyle } from "../lib/pendraw";
-import { attachLive, cancelTrace, chooseInput, gpuPlan, input, inputError, job, onImageStart, ready, setPage, startTrace } from "../lib/store";
+import { attachLive, cancelTrace, chooseInput, engine, gpuPlan, input, inputError, job, onImageStart, ready, setPage, startTrace } from "../lib/store";
 import "../livetrace.css";
 
 /* The Trace page, as Baidu's demo: the image | the drawing (a pen draws each SVG element as the
@@ -96,8 +96,8 @@ export default function Trace(): JSX.Element {
       </PageHead>
 
       <Show when={!ready()}>
-        <Callout kind="warn" action={<button class="btn sm" onClick={() => setPage("engine")}>Set up</button>}>
-          Choose an engine build and the model files first (Engine and Models pages).
+        <Callout kind="warn" action={<button class="btn sm" onClick={() => setPage(engine()?.builds.some(b => b.active) ? "models" : "engine")}>Set up</button>}>
+          {engine()?.builds.some(b => b.active) ? "Choose your model folder and download the recommended model on the Models page." : "Choose the recommended build on the Engine page to use hardware acceleration."}
         </Callout>
       </Show>
 
@@ -121,7 +121,7 @@ export default function Trace(): JSX.Element {
       </div>
       <div class="small muted trace-help">
         {PRESET_HELP[preset()]}
-        <Show when={gpuPlan()?.plan}>{(p) => <span>{` This GPU: ${p().quant} model, ${p().kv} KV cache, up to ${p().max_new_tokens.toLocaleString()} tokens.`}</span>}</Show>
+        <Show when={gpuPlan()?.plan}>{(p) => <span>{` ${gpuPlan()?.device ?? "Device"}: ${p().quant} model, ${p().kv} KV cache, up to ${p().max_new_tokens.toLocaleString()} tokens.`}</span>}</Show>
       </div>
       <Show when={inputError()}>
         <Callout kind="error">{inputError()}</Callout>

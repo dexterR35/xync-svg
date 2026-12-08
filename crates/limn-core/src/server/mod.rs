@@ -31,6 +31,7 @@ fn free_port() -> Result<u16> {
 pub struct Server {
     pub build_dir: PathBuf,
     pub args: Vec<String>,
+    cuda_device: Option<String>,
     pub log_dir: PathBuf,
     inner: Mutex<Inner>,
     http: reqwest::blocking::Client,
@@ -70,10 +71,11 @@ pub fn stuck_in_loop(tokens: &[i64], window: usize, max_period: usize) -> bool {
 }
 
 impl Server {
-    pub fn new(build_dir: &Path, args: Vec<String>, log_dir: &Path) -> Server {
+    pub fn new(build_dir: &Path, args: Vec<String>, log_dir: &Path, cuda_device: Option<String>) -> Server {
         Server {
             build_dir: build_dir.into(),
             args,
+            cuda_device,
             log_dir: log_dir.into(),
             inner: Mutex::new(Inner::default()),
             http: reqwest::blocking::Client::builder()
@@ -123,6 +125,7 @@ impl Server {
         cmd.args(&cl).current_dir(&self.build_dir).stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
         // llama.cpp must never reach the network while tracing (local only)
         cmd.env("LLAMA_ARG_OFFLINE", "1");
+        if let Some(uuid) = &self.cuda_device { cmd.env("CUDA_VISIBLE_DEVICES", uuid); }
         crate::engine::configure_library_path(&mut cmd, &self.build_dir)?;
         #[cfg(windows)]
         {

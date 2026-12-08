@@ -5,7 +5,7 @@ import { DownloadBar } from "../components/DownloadBar";
 import { Icon } from "../components/Icon";
 import { Callout, FolderSetting, Group, PageHead, Setting } from "../components/ui";
 import { commands, errText, type EngineRelease } from "../lib/api";
-import { download, engine, engineState, job, refresh, startDownload } from "../lib/store";
+import { download, engine, engineState, gpuPlan, job, refresh, startDownload } from "../lib/store";
 
 /* The engine: llama.cpp builds in the user's engine folder (Sift's Engine page). Until official
    llama.cpp has the faithful 2048 view (ggml-org/llama.cpp#33456), the build is our fork's,
@@ -27,7 +27,7 @@ export default function EnginePage(): JSX.Element {
     }
   };
   onSettled(() => void check());
-  const installed = () => !!latest() && !!engine()?.builds.some((b) => b.name === latest()!.build_name);
+  const installed = () => !!latest() && !!engine()?.builds.some((b) => b.active && b.name === latest()!.build_name);
   const busy = () => !!download()?.running || !!job()?.running;
   const add = async () => {
     const dir = await commands.pickFolder("Choose an engine folder containing llama-server");
@@ -49,41 +49,46 @@ export default function EnginePage(): JSX.Element {
   };
   return (
     <div class="page">
-      <PageHead title="Engine" desc="Run the tracing model on your GPU." />
+      <PageHead title="Engine" desc="Run the tracing model on this computer." />
       <Show when={engine()?.error}>
         <Callout kind="warn">{engine()!.error!}</Callout>
       </Show>
-      <Group title="Folder">
-        <FolderSetting kind="engine" title="Engine folder" desc="Where downloaded engine builds are stored." />
+      <Group title="Hardware">
+        <Setting title={gpuPlan()?.device ?? "Checking this computerâ€¦"} desc={gpuPlan()?.has_gpu === false ? "The CPU engine is bundled with xync-svg. Choose your files on the Models page to start tracing." : "The engine build and model are selected for this device."} />
       </Group>
-      <Group
-        title="Download"
-        aside={
-          <button class="btn sm" disabled={busy()} onClick={() => void check()}>
-            Check again
-          </button>
-        }
-      >
-        <Show when={latest()} fallback={<Setting title="Newest build" desc={latestErr() || "Checking available builds…"} />}>
-          {(r) => (
-            <Setting
-              title={`Newest for this computer: ${engineLabel(r().build_name)}`}
-              desc={`For ${r().label} · ${gb(r().size ?? 0)} with ${r().runtime_url ? "NVIDIA's CUDA runtime" : "nothing else"} · checked by sha256`}
-            >
-              <Show when={!installed()} fallback={<span class="badge ok">installed</span>}>
-                <button class="btn sm primary" disabled={busy() || !engine()?.folder} onClick={() => void startDownload("engine")}>
-                  <Icon name="download" size={13} /> Download and use
-                </button>
-              </Show>
-            </Setting>
-          )}
-        </Show>
-        <DownloadBar what="engine" />
-      </Group>
+      <Show when={gpuPlan()?.has_gpu !== false}>
+        <Group title="Folder">
+          <FolderSetting kind="engine" title="Engine folder" desc="Where downloaded engine builds are stored." />
+        </Group>
+        <Group
+          title="Download"
+          aside={
+            <button class="btn sm" disabled={busy()} onClick={() => void check()}>
+              Check again
+            </button>
+          }
+        >
+          <Show when={latest()} fallback={<Setting title="Newest build" desc={latestErr() || "Checking available buildsâ€¦"} />}>
+            {(r) => (
+              <Setting
+                title={`Newest for this computer: ${engineLabel(r().build_name)}`}
+                desc={`For ${r().label} Â· ${gb(r().size ?? 0)} with ${r().runtime_url ? "NVIDIA's CUDA runtime" : "nothing else"} Â· checked by sha256`}
+              >
+                <Show when={!installed()} fallback={<span class="badge ok">installed</span>}>
+                  <button class="btn sm primary" disabled={busy() || !engine()?.folder} onClick={() => void startDownload("engine")}>
+                    <Icon name="download" size={13} /> Download and use
+                  </button>
+                </Show>
+              </Setting>
+            )}
+          </Show>
+          <DownloadBar what="engine" />
+        </Group>
+      </Show>
       <Group
         title="Builds"
         aside={
-          <button class="btn sm" disabled={!engine()?.folder} onClick={add}>
+          <button class="btn sm" disabled={!engine()?.folder || gpuPlan()?.has_gpu === false} onClick={add}>
             <Icon name="plus" size={13} /> Add a build folder...
           </button>
         }
@@ -91,7 +96,7 @@ export default function EnginePage(): JSX.Element {
         <Show when={(engine()?.builds.length ?? 0) > 0} fallback={<Setting title="No build yet" desc="Download a compatible engine or choose its folder." />}>
           <For each={engine()!.builds}>
             {(b) => (
-              <Setting title={engineLabel(b.name)} desc={`${gb(b.bytes)}${b.active && engine()?.active_version ? ` · ${engine()!.active_version}` : ""}`}>
+              <Setting title={engineLabel(b.name)} desc={`${gb(b.bytes)}${b.active && engine()?.active_version ? ` Â· ${engine()!.active_version}` : ""}`}>
                 <Show
                   when={b.active}
                   fallback={
@@ -113,7 +118,7 @@ export default function EnginePage(): JSX.Element {
         </Show>
       </Group>
       <Group title="Running">
-        <Setting title={`Engine · ${engineState()}`} desc="Started by the first trace, kept warm between traces, stopped when idle (Settings) and with the app.">
+        <Setting title={`Engine Â· ${engineState()}`} desc="Started by the first trace, kept warm between traces, stopped when idle (Settings) and with the app.">
           <button
             class="btn sm"
             disabled={engineState() === "stopped" || !!job()?.running}

@@ -14,7 +14,7 @@ use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 use limn_core::config::Config;
 use limn_core::events::Event;
-use limn_core::{engine, models, paths, plan, server, trace};
+use limn_core::{engine, models, paths, server, trace};
 
 #[derive(Parser)]
 #[command(name = "xync-svg-cli", version, about = "Convert images into editable SVG files on this computer.")]
@@ -25,6 +25,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Check hardware, the selected engine, and available inference memory offline
+    Doctor,
     /// Trace images into SVG (one image, or every image in a folder)
     Trace {
         input: PathBuf,
@@ -157,6 +159,20 @@ fn run() -> Result<i32> {
     // before the settings: the helper copy swaps files whatever they hold
     let mut cfg = Config::load()?;
     match cli.command {
+        Cmd::Doctor => {
+            let device = limn_core::hardware::Device::for_trace();
+            println!("Device: {}", device.label);
+            if let Some(n) = device.free_gib { println!("Available memory: {n:.1} GiB"); }
+            if let Some(t) = limn_core::hardware::Device::detect().targets.first() { println!("Recommended accelerator: {}", t.backend); }
+            let build = device.build()?;
+            println!("Engine: {} ({})", build.display(), engine::start_check(&build)?);
+            match paths::models_dir() {
+                Ok(dir) => {
+                    for f in models::status(&dir)? { println!("Model: {} ({})", f.file.name, f.state); }
+                }
+                Err(_) => println!("Models: choose a folder on the Models page to set up tracing."),
+            }
+        }
         Cmd::Dev { action: DevCmd::Prepare { image, out } } => {
             let p = limn_core::prepare::prepare(&image)?;
             p.image.save(&out)?;
@@ -178,6 +194,15 @@ fn run() -> Result<i32> {
                 cfg.save()?;
                 println!("engine folder: {}", dir.display());
             }
+            EngineCmd::Status if limn_core::hardware::Device::for_trace().cpu() => {
+                let device = limn_core::hardware::Device::for_trace();
+                println!("{} · bundled CPU engine {}", device.label, engine::start_check(&device.build()?)?);
+            }
+            EngineCmd::Check | EngineCmd::Install if limn_core::hardware::Device::detect().cpu() => {
+                let device = limn_core::hardware::Device::for_trace();
+                let build = device.build()?;
+                println!("{} · bundled CPU engine {}", device.label, engine::start_check(&build)?);
+            }
             EngineCmd::Status => {
                 let dir = paths::engine_dir()?;
                 println!("engine folder: {}", dir.display());
@@ -194,7 +219,7 @@ fn run() -> Result<i32> {
             }
             EngineCmd::Check => {
                 let r = engine::latest()?;
-                let active = engine::current(&paths::engine_dir()?).ok().and_then(|d| d.file_name().map(|n| n.to_string_lossy().to_string()));
+                let active = paths::engine_dir().ok().and_then(|dir| engine::current(&dir).ok()).and_then(|d| d.file_name().map(|n| n.to_string_lossy().to_string()));
                 println!("newest for this machine: {} ({}, {})", r.build_name, gib(r.size as u64), r.published);
                 println!("active: {}", active.as_deref().unwrap_or("none"));
             }
@@ -238,7 +263,7 @@ fn run() -> Result<i32> {
                     }
                 })?;
                 if bad.is_empty() {
-                    println!("all files match the catalog");
+                    println!("installed model files match the catalog");
                 } else {
                     println!("not matching: {}", bad.join(", "));
                     return Ok(1);
@@ -290,10 +315,10 @@ fn trace_cmd(cfg: &Config, input: &Path, mut opts: trace::Options, quant: String
     if images.is_empty() {
         bail!("no images in {}", input.display());
     }
-    let engine_dir = paths::engine_dir()?;
-    let build = engine::current(&engine_dir)?;
+    let device = limn_core::hardware::Device::for_trace();
+    let build = device.build()?;
     let models_dir = paths::models_dir()?;
-    let p = plan::plan(plan::free_vram_gib(), &quant, &kv, &models::available_quants(&models_dir), opts.max_new_tokens);
+    let p = device.trace_plan(&quant, &kv, &models::available_quants(&models_dir), opts.max_new_tokens)?;
     opts.max_new_tokens = p.max_new_tokens;
     let (decoder, projector) = models::files_for(&models_dir, &p.quant)?;
     let t0 = Instant::now();
@@ -331,7 +356,7 @@ fn trace_cmd(cfg: &Config, input: &Path, mut opts: trace::Options, quant: String
         engine: build.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
         note: p.note.clone(),
     });
-    let srv = server::Server::new(&build, limn_core::server_args(&decoder, &projector, &p, &cfg.engine.flash_attn), &paths::log_dir());
+    let srv = server::Server::new(&build, limn_core::server_args(&decoder, &projector, &p, &cfg.engine.flash_attn, device.cpu()), &paths::log_dir(), device.uuid);
     let cancel = AtomicBool::new(false);
     emit(Event::Server { state: "starting".into(), seconds: None });
     let ready = srv.ensure_ready(&cancel)?;
