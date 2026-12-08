@@ -1,0 +1,101 @@
+/* The Trace page: the input bar, the status line, the three panels (image | live drawing | code)
+   and the result. Colours come from the app's theme tokens (styles.css, Sift's palette); the
+   drawing itself sits on paper in both themes, as an SVG is drawn for a page. */
+
+.trace-page { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.trace-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.trace-bar .path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--font-mono); }
+.trace-help { margin-top: -4px; }
+.trace-status {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-height: 22px;
+  font-size: 12px; color: var(--muted);
+}
+.trace-status .num { font: 12px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); }
+.trace-result {
+  display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px;
+  border: 1px solid var(--hairline); background: var(--surface); font-size: 12.5px;
+}
+.trace-result .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+.lt-panels {
+  display: grid;
+  grid-template-columns: 1fr 1fr 0.9fr;
+  gap: 10px;
+  min-height: 0;
+}
+.trace-panels { height: clamp(320px, 58vh, 720px); }
+@container (max-width: 860px) {
+  .lt-panels { grid-template-columns: 1fr 1fr; }
+  .lt-panels > :last-child { grid-column: 1 / -1; height: 220px; }
+  .trace-panels { height: auto; }
+  .trace-panels > .lt-panel { min-height: 300px; }
+}
+.lt-panel {
+  position: relative;
+  min-width: 0;
+  border: 1px solid var(--hairline, #2a2a2e);
+  background: var(--sunken, #121214);
+  overflow: hidden;
+}
+.lt-panel > .lt-label {
+  position: absolute; top: 4px; left: 5px; z-index: 3;
+  padding: 3px 5px;
+  /* a solid backing: the SVG code scrolls under the label, not through it */
+  background: var(--sunken, #121214);
+  font: 600 10px/1 var(--font-mono, ui-monospace, monospace);
+  letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted, #8a8a90);
+  pointer-events: none;
+}
+.lt-image { width: 100%; height: 100%; object-fit: contain; display: block; }
+
+/* the drawing */
+.pd-host {
+  position: absolute;
+  inset: 0;
+  background-color: var(--sunken);
+  background-image: radial-gradient(circle, var(--grid-dot) 0.8px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+/* Once artwork arrives, give its transparent pixels a neutral paper backing. */
+.pd-host:has(.pd-svg) { background: white; }
+.pd-stage, .pd-stage > svg { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; }
+.pd-pen {
+  position: absolute; left: 0; top: 0; z-index: 2;
+  pointer-events: none; will-change: transform;
+  filter: drop-shadow(0 2px 3px #0005);
+}
+/* the nib's tip (3, 29 of 32) on the point being drawn; the pointer's tip at its corner */
+.pd-pen.pd-pen > svg { transform: translate(-4px, -30px); }
+.pd-pen.pd-cursor > svg { transform: translate(-3px, -2px); }
+
+/* the code */
+.cs-pre {
+  position: absolute; inset: 0; margin: 0; padding: 26px 10px 10px; overflow: auto;
+  font: 11px/1.45 var(--font-mono, ui-monospace, Consolas, monospace);
+  color: var(--text, #c8c8cc);
+  white-space: pre-wrap; word-break: break-all;
+}
+.cs-tag { color: var(--accent); }
+.cs-attr { color: color-mix(in srgb, var(--text) 55%, #3b82f6); }
+.cs-val { color: color-mix(in srgb, var(--text) 50%, #16a34a); }
+.cs-text { color: var(--text); }
+.cs-caret {
+  display: inline-block; width: 7px; height: 1.1em; margin-left: 1px; vertical-align: text-bottom;
+  background: var(--accent);
+  animation: cs-blink 1s steps(2) infinite;
+}
+@keyframes cs-blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .cs-caret { animation: none; } }
+
+/* the Trace page uses the whole window width (Sift's pages stop at 1080 px) */
+.page.trace-page { max-width: none; }
+.page.trace-page { height: 100%; box-sizing: border-box; }
+.trace-page .trace-panels { flex: 1 1 auto; height: auto; min-height: 340px; }
+
+/* a download's progress (DownloadBar) */
+.setting.download { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+.download-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.download-bar { height: 6px; background: var(--hairline); overflow: hidden; }
+.download-bar i { display: block; height: 100%; background: var(--accent-fill); transition: width 0.3s; }
+.small.err { color: var(--error); }

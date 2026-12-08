@@ -1,0 +1,30 @@
+[package]
+name = "xync-svg"
+description = "xync-svg desktop app (Tauri 3 + SolidJS 2): images to editable SVG, live"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "xync-svg"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "3.0.0-alpha.4", features = [] }
+
+[dependencies]
+limn-core = { path = "../../crates/limn-core", features = ["specta"] }
+tauri = { version = "3.0.0-alpha.6", features = [] }
+tauri-runtime-wry = "3.0.0-alpha.6"
+# image and folder pickers; Tauri's own plugins-workspace, v3 branch (as Sift and ZER0)
+tauri-plugin-dialog = { git = "https://github.com/tauri-apps/plugins-workspace", branch = "v3" }
+# typed commands and events (src/lib/bindings.ts is generated): the maintainer's Tauri 3 fork, as Sift
+tauri-specta = { git = "https://github.com/NairoDorian/tauri-specta-v3", branch = "main", default-features = false, features = ["derive", "typescript"] }
+specta.workspace = true
+specta-typescript = "0.0.15"
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+base64.workspace = true
+image.workspace = true

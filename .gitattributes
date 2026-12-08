@@ -1,0 +1,12 @@
+# LF everywhere: catalog hashes and golden outputs depend on exact bytes (AGENTS.md, Gotchas)
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.icns binary
+*.safetensors binary
+*.gguf binary

@@ -1,0 +1,17 @@
+[package]
+name = "limn-cli"
+description = "xync-svg command-line image tracing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "xync-svg-cli"
+path = "src/main.rs"
+
+[dependencies]
+limn-core = { path = "../limn-core" }
+anyhow.workspace = true
+clap.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,35 @@
+# reference copies of baidu/Unlimited-SVG (GitHub + Hugging Face), read-only, re-cloned at will
+/references/
+
+# the development machine's runtime and models folders (chosen in the settings; never committed)
+/runtime/
+/.build-tools/
+/installers/
+/models/
+
+# build output
+target/
+node_modules/
+dist/
+*.tsbuildinfo
+__pycache__/
+*.pyc
+.venv/
+
+# Tauri's generated schemas
+app/src-tauri/gen/
+
+# run output and partial downloads (bench/out: measurement runs; their numbers go to docs/LEARNINGS.md)
+/bench/out/
+*.part
+*.raw.txt
+
+# an assistant's local permission settings (personal, never shared)
+.claude/settings.local.json
+
+# editors and OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

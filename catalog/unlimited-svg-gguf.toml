@@ -1,0 +1,39 @@
+# The model files Limn runs (crates/limn-core/src/models.rs).
+#
+# Converted locally from the sha256-verified BF16 checkpoint (catalog/unlimited-svg.toml, Hugging
+# Face baidu/Unlimited-SVG @ b75458ab) with llama.cpp's convert_hf_to_gguf.py on the branch of
+# ggml-org/llama.cpp#33456 (NairoDorian/llama.cpp @ unlimited-svg-2048-view: one 2048 view, no
+# tiles, position tables at the 2048 grid), then llama-quantize (no importance matrix).
+# The projector and Q8_0 are byte-identical to a conversion with Xylolabs' patch.
+# Published at https://huggingface.co/Nairod785/Unlimited-SVG-GGUF (pinned below, checked against
+# Hugging Face's own sha256 of each file on 2026-12-01); `limn models import <folder>` still copies
+# a local conversion in (checked here).
+
+[model]
+id = "unlimited-svg-gguf"
+folder = "Unlimited-SVG-GGUF"
+source = "baidu/Unlimited-SVG @ b75458ab68df9088cbb3ad64db7ea59ac6d062d6, converted for llama.cpp"
+license = "MIT (Baidu)"
+repo = "Nairod785/Unlimited-SVG-GGUF"
+revision = "5af350dc5e7b836ba2c0aafde1afc21fa713f354"
+
+[[files]]
+name = "Unlimited-SVG-Q8_0.gguf"
+role = "decoder"
+quant = "q8_0"
+size = 3125988288
+sha256 = "40cfb593f24120df607fb2344fae1d12c22209d9aa706ad4db56c9ddd2c3c99d"
+
+[[files]]
+name = "Unlimited-SVG-Q4_K_M.gguf"
+role = "decoder"
+quant = "q4_k_m"
+size = 1950175168
+sha256 = "fa2dd9aec897b611ec4cfc68e2d23c52fddeeb236b90bf1e497b1bc419bffad5"
+
+[[files]]
+name = "mmproj-Unlimited-SVG-BF16.gguf"
+role = "projector"
+quant = "bf16"
+size = 867581952
+sha256 = "a75fccc2c7f877e69dd0f7a6d1f00f12ad93a703aa5302f2db569b2891ac3dea"

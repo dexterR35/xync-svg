@@ -1,0 +1,14 @@
+{
+  "$schema": "https://schema.tauri.app/config/3",
+  "build": {
+    "beforeBuildCommand": "bun --bun run build && cargo build --locked --release -p limn-cli"
+  },
+  "bundle": {
+    "resources": {
+      "../../target/release/xync-svg-cli.exe": "xync-svg-cli.exe",
+      "../../catalog/": "catalog/",
+      "../../LICENSE": "LICENSE.txt",
+      "../../NOTICE": "NOTICE.txt"
+    }
+  }
+}

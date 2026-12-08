@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/3",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "xync-svg (end-to-end test)",
+        "width": 1200,
+        "height": 780,
+        "minWidth": 820,
+        "minHeight": 560,
+        "center": true,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows --remote-debugging-port=9334"
+      }
+    ]
+  }
+}

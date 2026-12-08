@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 1024 1024">
+  <g id="background">
+    <path fill="#ffffff" d="M0 0H1024V1024H0Z"/>
+  </g>
+  <g id="play-button">
+    <path fill="#2555d5" d="M834 513A321 321 0 1 1 193 513 321 321 0 1 1 834 513Z"/>
+  </g>
+  <g id="play-symbol">
+    <path fill="#ffb132" d="M441 309 673 513 441 717Z"/>
+  </g>
+</svg>
