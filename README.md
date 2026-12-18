@@ -1,35 +1,41 @@
 # xync-svg
 
-xync-svg converts images to editable SVG on your computer. Preview the drawing as it traces, inspect the SVG source, or convert an entire folder using Exact, Drawing, or Photo presets.
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-7c3aed)](LICENSE)
+[![Platforms: Windows, macOS, Linux](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-334155)](#availability)
+![Processing: Local](https://img.shields.io/badge/processing-local-0f766e)
 
-## Install
+xync-svg is a desktop app that converts images into SVG files on your computer. Turn a PNG, JPEG, or WebP into artwork you can resize and refine in a vector editor. The app shows the original image, the drawing preview, and the SVG side by side.
 
-| System | Installation |
+## Preview
+
+![xync-svg in Photo mode, showing the original portrait, converted artwork, and SVG source side by side](docs/media/xync-svg-photo-preview.png)
+
+[Watch the xync-svg demo (20 seconds, MP4)](docs/media/xync-svg-demo.mp4)
+
+## What you can use it for
+
+- Turn a logo or icon into reusable artwork for a website, presentation, or design file.
+- Rebuild a diagram, chart, or sketch from a flat image so you can refine its shapes.
+- Convert a folder of assets in one batch.
+- Preserve glow, texture, and soft transparency when those details matter to the design.
+
+## How it works
+
+Choose an image or folder, pick a preset, and start the conversion. The SVG is saved beside the source image by default. You can also choose a separate output folder.
+
+| Preset | When to use it |
 | --- | --- |
-| Windows 10 or 11, x64 | Run the per-user setup EXE. The installer checks the tracing device and engine. |
-| macOS 13.3 or later | Extract the source archive into a writable folder and open **Install xync-svg.command**. It builds and installs the app in your Applications folder. |
-| Ubuntu or Debian, x86-64 | Extract the same archive and run `bash "Install on Linux.sh"`. It builds and installs a .deb. |
+| **Exact** | Logos, icons, diagrams, and other artwork with defined shapes and edges. |
+| **Drawing** | Illustrations and sketches. |
+| **Photo** | Natural scenes and photos you want to turn into vector artwork. |
+| **Realistic** | Images with glow, texture, or soft transparency. The SVG combines editable flat-color shapes with a lossless image layer that preserves fine details. |
 
-Windows and Linux use CUDA on compatible NVIDIA cards with a driver supporting CUDA 12 or later. The download includes the CUDA runtime. The CUDA toolkit is optional. On a multi-GPU computer the app picks the eligible visible card with the most free memory and runs the engine on that card.
+**Realistic** runs on the CPU without a model download. **Exact**, **Drawing**, and **Photo** use Baidu’s Unlimited-SVG model. Download the recommended model from the **Models** page once, then convert images offline. Compatible NVIDIA GPUs on Windows and Linux and Apple Silicon Macs can accelerate model-based conversion. A CPU engine is bundled.
 
-Apple Silicon Macs (M1 through M5, including iMacs) use Metal when available. The CPU engine is included on every platform and works without a GPU download. It also handles Intel Macs and Windows or Linux PCs with AMD or integrated graphics. The x64 CPU engine requires AVX2, BMI2, FMA and F16C. The app checks available memory for the chosen model before tracing. CPU tracing can take several minutes per image.
+## Availability
 
-Mac and Linux installation requires internet access and several GB of temporary space for the toolchain and build. macOS requires Apple’s Command Line Tools. Linux requires WebKitGTK 4.1 development packages. To check build prerequisites before installing, run `bash "Install xync-svg.command" --check` in the extracted folder.
+xync-svg supports Windows 10 and 11 (x64), macOS 13.3 or later, and x86-64 Ubuntu and Debian. GitHub [Releases](https://github.com/dexterR35/xync-svg/releases) currently has no published installer. The repository includes [Windows build](Build%20on%20Windows.ps1), [macOS install](Install%20xync-svg.command), and [Linux install](Install%20on%20Linux.sh) scripts.
 
-## First trace
+## Credits and license
 
-1. Open **Engine** to see the selected device. For hardware acceleration, choose an engine folder and select **Download and use**. The CPU engine works while GPU setup is pending.
-2. Open **Models**, choose a folder and select **Download recommended model**. The app downloads a Q8 or Q4 decoder plus the vision encoder. Allow about 4 GB for the Q8 model files. Downloads resume and are checked against SHA-256.
-3. On **Trace**, choose an image or folder, select the output location and click **Trace**. Generation runs offline. Compatible engine and model files can be reused after an upgrade.
-
-Run `xync-svg-cli doctor` for an offline device, memory, engine and model check. Set `XYNC_SVG_BACKEND=cpu` for one launch to choose the bundled CPU engine explicitly. CUDA device visibility can be restricted with `CUDA_VISIBLE_DEVICES`.
-
-## Build and update
-
-From the repository on Windows, run **Build on Windows.ps1** using PowerShell. It uses the projectâ€™s local build toolchain on this PC. Elsewhere it requires Rust 1.99 or later, Bun, MSVC with the Windows SDK, CMake and Ninja. The NSIS installer is written to `target/release/bundle/nsis`. The two native executables are `xync-svg` and `xync-svg-cli`.
-
-On Linux the local installer leaves a reusable .deb in `target/release/bundle/deb`. On macOS it leaves a reusable application in `target/release/bundle/macos`. The local source installer downloads build tools into its own `.build-tools` directory. Future application updates use a new xync-svg package. Engine and model downloads are available within the app.
-
-## Project
-
-[xync-svg on GitHub](https://github.com/dexterR35/xync-svg). Licensing and third-party acknowledgments are in LICENSE and NOTICE.
+xync-svg is based on [Limn](https://github.com/NairoDorian/Limn_Image_to_SVG) and uses [Baidu’s Unlimited-SVG](https://github.com/baidu/Unlimited-SVG) for model-based conversion. The application is licensed under [Apache 2.0](LICENSE). See [NOTICE](NOTICE) for third-party credits and license terms.
